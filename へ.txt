@@ -1,0 +1,1360 @@
+```html
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>英単語ターゲット1900 クラウド対応テストアプリ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;950&family=Poppins:wght@400;600;700;800&display=swap');
+    body { font-family: 'Poppins', 'Noto Sans JP', sans-serif; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    .loading-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+  </style>
+
+  <!-- Firebase SDK imports -->
+  <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col justify-between">
+
+  <!-- クラウド同期状態バー -->
+  <div id="cloud-sync-bar" class="bg-slate-800 text-white text-[11px] px-4 py-1.5 flex items-center justify-between shadow-inner">
+    <div class="flex items-center space-x-2">
+      <span class="inline-block w-2 h-2 rounded-full bg-yellow-400" id="sync-status-dot"></span>
+      <span id="sync-status-text">クラウドに接続中...</span>
+    </div>
+    <div class="flex items-center space-x-2">
+      <span class="text-slate-400">UserID:</span>
+      <span id="display-user-id" class="font-mono font-bold cursor-pointer hover:underline" title="クリックしてコピー">取得中...</span>
+    </div>
+  </div>
+
+  <!-- ヘッダー -->
+  <header class="bg-gradient-to-r from-red-600 to-rose-500 text-white shadow-md">
+    <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="bg-white text-red-600 px-2.5 py-1.5 rounded-lg shadow-inner font-black text-xl tracking-tight">1900</div>
+        <div>
+          <h1 class="text-base md:text-xl font-bold tracking-tight">ターゲットテスト (Web版)</h1>
+          <p class="text-xs text-red-100 font-medium">No.1 〜 No.250 クラウド同期対応</p>
+        </div>
+      </div>
+      <button id="btn-open-bookmarks" class="bg-white/20 hover:bg-white/30 text-white font-bold py-1.5 px-3 rounded-full text-xs transition flex items-center space-x-1">
+        <i class="fa-solid fa-star text-yellow-300"></i>
+        <span>マーク確認・編集</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-6 md:py-10">
+    
+    <!-- データベースロード中表示 -->
+    <div id="loader-screen" class="bg-white rounded-2xl shadow-xl p-12 text-center border border-slate-100 max-w-md mx-auto my-12">
+      <i class="fa-solid fa-cloud-arrow-down text-5xl text-rose-500 animate-bounce mb-4"></i>
+      <h3 class="text-lg font-bold text-slate-800 mb-1">クラウドデータを同期中</h3>
+      <p class="text-xs text-slate-400">あなたの進捗とカスタム単語データを安全に復元しています...</p>
+    </div>
+
+    <!-- 1. 設定画面 (Start Screen) -->
+    <section id="screen-start" class="hidden bg-white rounded-2xl shadow-xl p-6 md:p-8 border border-slate-100 transition-all duration-300">
+      <div class="text-center mb-6">
+        <span class="inline-block bg-rose-50 text-rose-600 text-xs font-bold px-3 py-1 rounded-full mb-3">英単語トレーニング Web v8.5</span>
+        <h2 class="text-2xl md:text-3xl font-black text-slate-800">テストをカスタマイズ</h2>
+        <p class="text-sm text-slate-500 mt-2">データはクラウドに自動同期されるため、別の端末でも同じ履歴でテストできます</p>
+      </div>
+
+      <div class="space-y-6 max-w-md mx-auto">
+        <!-- モード選択 -->
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-2">出題モード</label>
+          <div class="grid grid-cols-2 gap-3">
+            <button type="button" id="mode-normal-btn" class="py-3 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-600 font-bold transition flex items-center justify-center space-x-2">
+              <i class="fa-solid fa-list-ol"></i>
+              <span>番号で指定</span>
+            </button>
+            <button type="button" id="mode-marked-btn" class="py-3 rounded-xl border-2 border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition flex items-center justify-center space-x-2">
+              <i class="fa-solid fa-star text-yellow-400"></i>
+              <span>マーク済のみ</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 範囲指定 (通常モード時) -->
+        <div id="section-range">
+          <label class="block text-sm font-bold text-slate-700 mb-2 flex justify-between">
+            <span>出題範囲 (<span id="max-range-label">No.1 〜 250</span>)</span>
+            <span id="range-preview" class="text-rose-600 font-extrabold">No.1 〜 250</span>
+          </label>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <span class="text-xs text-slate-400 block mb-1">開始番号</span>
+              <input type="number" id="input-start" value="1" min="1" class="w-full px-4 py-2.5 rounded-xl border-2 border-slate-200 focus:border-rose-500 focus:ring-0 text-center font-bold text-lg text-slate-700 transition">
+            </div>
+            <div>
+              <span class="text-xs text-slate-400 block mb-1">終了番号</span>
+              <input type="number" id="input-end" value="250" min="1" class="w-full px-4 py-2.5 rounded-xl border-2 border-slate-200 focus:border-rose-500 focus:ring-0 text-center font-bold text-lg text-slate-700 transition">
+            </div>
+          </div>
+          <!-- プリセットボタン -->
+          <div class="flex flex-wrap gap-1.5 mt-3">
+            <button onclick="setRange(1, 50)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg transition">1-50</button>
+            <button onclick="setRange(51, 100)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg transition">51-100</button>
+            <button onclick="setRange(101, 150)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg transition">101-150</button>
+            <button onclick="setRange(151, 200)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg transition">151-200</button>
+            <button onclick="setRange(201, 250)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg transition">201-250</button>
+          </div>
+        </div>
+
+        <!-- マーク指定フィルタ (マークモード時) -->
+        <div id="section-marked-filter" class="hidden bg-slate-50 p-4 rounded-xl border border-slate-150 space-y-3">
+          <p class="text-sm font-bold text-slate-700">出題するマーク対象</p>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="flex items-center justify-center space-x-1.5 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:bg-slate-100">
+              <input type="checkbox" id="filter-star" checked class="w-3.5 h-3.5 text-yellow-400 border-slate-300 rounded">
+              <span class="text-xs font-bold text-slate-700">⭐ 気になる</span>
+            </label>
+            <label class="flex items-center justify-center space-x-1.5 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:bg-slate-100">
+              <input type="checkbox" id="filter-question" checked class="w-3.5 h-3.5 text-blue-500 border-slate-300 rounded">
+              <span class="text-xs font-bold text-slate-700">❓ 疑問</span>
+            </label>
+            <label class="flex items-center justify-center space-x-1.5 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:bg-slate-100">
+              <input type="checkbox" id="filter-wrong" checked class="w-3.5 h-3.5 text-red-500 border-slate-300 rounded">
+              <span class="text-xs font-bold text-slate-700">❌ 過去ミス</span>
+            </label>
+          </div>
+          <p id="marked-count-info" class="text-xs text-rose-500 font-bold mt-1 text-center"></p>
+        </div>
+
+        <!-- 問題数 -->
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-2">問題数</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-count="10" class="count-btn py-2.5 rounded-xl border-2 border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">10問</button>
+            <button type="button" data-count="20" class="count-btn py-2.5 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-600 font-bold transition">20問</button>
+            <button type="button" data-count="50" class="count-btn py-2.5 rounded-xl border-2 border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">50問</button>
+            <button type="button" data-count="all" class="count-btn py-2.5 rounded-xl border-2 border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">全問</button>
+          </div>
+        </div>
+
+        <!-- 設定オプション (シャッフル・音声) -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
+          <label class="flex items-center space-x-3 cursor-pointer">
+            <input type="checkbox" id="opt-shuffle" checked class="w-4 h-4 text-rose-600 border-slate-300 rounded focus:ring-rose-500">
+            <span class="text-sm font-medium text-slate-700">出題順をランダムにする</span>
+          </label>
+          <label class="flex items-center space-x-3 cursor-pointer border-t border-slate-200 pt-2 block">
+            <input type="checkbox" id="opt-voice" checked class="w-4 h-4 text-rose-600 border-slate-300 rounded focus:ring-rose-500">
+            <span class="text-sm font-medium text-slate-700 flex items-center space-x-1">
+              <i class="fa-solid fa-volume-high text-slate-500"></i>
+              <span>英単語を自動で読み上げる</span>
+            </span>
+          </label>
+        </div>
+
+        <!-- 開始ボタン -->
+        <button id="btn-start" class="w-full bg-gradient-to-r from-red-600 to-rose-500 hover:from-red-700 hover:to-rose-600 text-white font-bold py-4 rounded-xl shadow-lg shadow-rose-500/20 active:scale-[0.98] transition-all text-lg flex items-center justify-between px-6">
+          <span id="start-btn-text">テストを開始する</span>
+          <i class="fa-solid fa-play"></i>
+        </button>
+
+        <!-- 単語データ編集・同期引き継ぎボタン群 -->
+        <div class="flex flex-col sm:flex-row justify-center items-center gap-3 pt-4 border-t border-slate-100">
+          <button id="btn-toggle-data-panel" class="text-xs text-slate-500 hover:text-slate-700 font-bold flex items-center space-x-1">
+            <i class="fa-solid fa-gears text-rose-500"></i>
+            <span>単語データの貼り付け編集</span>
+          </button>
+          <span class="hidden sm:inline text-slate-200">|</span>
+          <button id="btn-toggle-sync-panel" class="text-xs text-slate-500 hover:text-slate-700 font-bold flex items-center space-x-1">
+            <i class="fa-solid fa-rotate text-blue-500"></i>
+            <span>他デバイスとのアカウント同期</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 単語データ貼り付け編集パネル (インポート画面) -->
+    <section id="panel-data-import" class="hidden bg-white rounded-2xl shadow-xl p-6 border border-slate-100 max-w-lg mx-auto mt-6 transition-all duration-300">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="font-bold text-slate-800 flex items-center space-x-2">
+          <i class="fa-solid fa-file-import text-rose-500"></i>
+          <span>単語データの貼り付け編集</span>
+        </h3>
+        <button id="btn-close-data-panel" class="text-xs text-slate-400 hover:text-slate-600 font-bold">閉じる</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-3 leading-relaxed">
+        タブ区切りやスペース区切りのテキストデータを貼り付けて「データを取り込む」を押すと、お好みの単語帳に変更・追加できます。<br>
+        フォーマット例: `[新]  [番号]  [単語]  [意味]  [品詞]`
+      </p>
+      <textarea id="textarea-raw-data" rows="10" class="w-full p-3 border border-slate-200 rounded-xl text-xs font-mono bg-slate-50 focus:ring-rose-500 focus:border-rose-500 mb-4 focus:outline-none"></textarea>
+      
+      <div class="flex space-x-2">
+        <button id="btn-restore-default-data" class="w-1/2 py-2.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-500 hover:bg-slate-50 transition">
+          初期データに戻す
+        </button>
+        <button id="btn-save-imported-data" class="w-1/2 py-2.5 rounded-lg bg-rose-500 hover:bg-rose-600 text-xs font-bold text-white transition shadow shadow-rose-500/10">
+          データを取り込む (クラウド保存)
+        </button>
+      </div>
+    </section>
+
+    <!-- 【追加】クラウドアカウント移行同期パネル -->
+    <section id="panel-sync-device" class="hidden bg-white rounded-2xl shadow-xl p-6 border border-slate-100 max-w-lg mx-auto mt-6 transition-all duration-300">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="font-bold text-slate-800 flex items-center space-x-2">
+          <i class="fa-solid fa-rotate text-blue-500 animate-spin-slow"></i>
+          <span>別端末とのデータ同期引き継ぎ</span>
+        </h3>
+        <button id="btn-close-sync-panel" class="text-xs text-slate-400 hover:text-slate-600 font-bold">閉じる</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+        スマートフォンのデータをパソコンに同期したい場合は、引き継ぎたい端末の「UserID」を以下に入力してください。両方の進捗が一つに合体・同期されます。
+      </p>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-400 mb-1">現在のあなたのUserID (引き継ぎコード)</label>
+          <div class="flex space-x-2">
+            <input type="text" id="input-my-id-readonly" readonly class="flex-grow bg-slate-100 border border-slate-200 text-xs font-mono p-2.5 rounded-xl text-slate-600 font-bold" />
+            <button id="btn-copy-my-id" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition flex items-center space-x-1 shrink-0">
+              <i class="fa-solid fa-copy"></i>
+              <span>コピー</span>
+            </button>
+          </div>
+        </div>
+        <div class="border-t border-slate-100 pt-3">
+          <label class="block text-xs font-bold text-slate-600 mb-1">同期したい相手(スマートフォン等)のUserIDを入力</label>
+          <div class="flex space-x-2">
+            <input type="text" id="input-sync-target-id" placeholder="例: c94b2f8a-..." class="flex-grow border border-slate-200 text-xs font-mono p-2.5 rounded-xl focus:outline-none focus:border-blue-500 font-bold" />
+            <button id="btn-execute-sync" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shrink-0">
+              同期を実行する
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. クイズプレイ画面 (Quiz Screen) -->
+    <section id="screen-quiz" class="hidden bg-white rounded-2xl shadow-xl p-5 md:p-8 border border-slate-100 transition-all duration-300">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-xs font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-full" id="quiz-progress-text">Q. 1 / 10</span>
+        <button id="btn-quit" class="text-xs font-bold text-slate-400 hover:text-slate-600 flex items-center space-x-1 py-1 px-2 rounded hover:bg-slate-50">
+          <span>中断する</span>
+          <i class="fa-solid fa-arrow-right-from-bracket"></i>
+        </button>
+      </div>
+
+      <div class="w-full bg-slate-100 rounded-full h-2 mb-6">
+        <div id="quiz-progress-bar" class="bg-gradient-to-r from-red-600 to-rose-500 h-2 rounded-full transition-all duration-300" style="width: 10%"></div>
+      </div>
+
+      <!-- 問題カード -->
+      <div class="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-6 md:p-8 text-center relative overflow-hidden shadow-lg mb-6">
+        <div class="absolute -right-10 -bottom-10 w-40 h-40 bg-white/5 rounded-full blur-2xl"></div>
+        <div class="absolute -left-10 -top-10 w-40 h-40 bg-rose-500/10 rounded-full blur-2xl"></div>
+
+        <div class="flex justify-between items-center mb-3 relative z-10">
+          <div class="flex items-center gap-1.5">
+            <span id="word-new-badge" class="bg-yellow-400 text-slate-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">新</span>
+            <span class="inline-block bg-white/10 text-white/80 text-xs px-3 py-1 rounded-full" id="word-id-tag">No. ---</span>
+          </div>
+          <!-- ⭐ ❓ ❌ マークボタン -->
+          <div class="flex items-center space-x-1.5">
+            <button id="btn-quiz-star" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition flex items-center justify-center text-sm" title="気になる">
+              <i class="fa-regular fa-star text-white"></i>
+            </button>
+            <button id="btn-quiz-question" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition flex items-center justify-center text-sm" title="わからない">
+              <i class="fa-regular fa-circle-question text-white"></i>
+            </button>
+            <button id="btn-quiz-wrong" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition flex items-center justify-center text-sm" title="過去にミス">
+              <i class="fa-regular fa-circle-xmark text-white"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 単語＆発音再再生スピーカー -->
+        <div class="flex items-center justify-center space-x-3 mb-2 relative z-10">
+          <h3 class="text-4xl md:text-5xl font-black tracking-tight select-none" id="word-spelling">---</h3>
+          <button id="btn-repeat-voice" class="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 active:scale-90 transition flex items-center justify-center text-white" title="発音を聴く">
+            <i class="fa-solid fa-volume-high text-lg"></i>
+          </button>
+        </div>
+        <p class="text-xs text-white/50 relative z-10" id="word-part">---</p>
+      </div>
+
+      <!-- 選択肢グループ -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        <button onclick="selectOption(0)" class="option-btn w-full p-4 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-left hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition duration-200 flex items-center justify-between">
+          <span class="option-text flex-grow">---</span>
+          <span class="option-num text-xs bg-slate-100 text-slate-400 px-2 py-1 rounded ml-2">1</span>
+        </button>
+        <button onclick="selectOption(1)" class="option-btn w-full p-4 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-left hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition duration-200 flex items-center justify-between">
+          <span class="option-text flex-grow">---</span>
+          <span class="option-num text-xs bg-slate-100 text-slate-400 px-2 py-1 rounded ml-2">2</span>
+        </button>
+        <button onclick="selectOption(2)" class="option-btn w-full p-4 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-left hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition duration-200 flex items-center justify-between">
+          <span class="option-text flex-grow">---</span>
+          <span class="option-num text-xs bg-slate-100 text-slate-400 px-2 py-1 rounded ml-2">3</span>
+        </button>
+        <button onclick="selectOption(3)" class="option-btn w-full p-4 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-left hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition duration-200 flex items-center justify-between">
+          <span class="option-text flex-grow">---</span>
+          <span class="option-num text-xs bg-slate-100 text-slate-400 px-2 py-1 rounded ml-2">4</span>
+        </button>
+      </div>
+
+      <!-- 正解フィードバック -->
+      <div id="feedback-panel" class="hidden flex items-center justify-between p-4 rounded-xl mb-4 transition-all duration-300">
+        <div class="flex items-center space-x-3">
+          <span id="feedback-icon" class="text-2xl"></span>
+          <span id="feedback-message" class="font-extrabold text-sm md:text-base"></span>
+        </div>
+        <button id="btn-next" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-5 py-2.5 rounded-lg flex items-center space-x-2 transition">
+          <span>次へ進む</span>
+          <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. 結果発表画面 (Result Screen) -->
+    <section id="screen-result" class="hidden bg-white rounded-2xl shadow-xl p-6 md:p-8 border border-slate-100 transition-all duration-300">
+      <div class="text-center mb-8">
+        <span class="inline-block bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full mb-3">TEST COMPLETED</span>
+        <h2 class="text-3xl font-black text-slate-800">テスト結果</h2>
+      </div>
+
+      <!-- サマリー -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        <div class="bg-slate-50 rounded-2xl p-5 text-center border border-slate-100">
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">正解率</p>
+          <p class="text-4xl font-black text-rose-600" id="result-rate">0%</p>
+        </div>
+        <div class="bg-slate-50 rounded-2xl p-5 text-center border border-slate-100">
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">スコア</p>
+          <p class="text-3xl font-black text-slate-800" id="result-score">0 / 0</p>
+        </div>
+        <div class="bg-slate-50 rounded-2xl p-5 text-center border border-slate-100">
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">出題設定</p>
+          <p class="text-sm font-black text-slate-700 mt-2" id="result-range">---</p>
+        </div>
+      </div>
+
+      <div class="space-y-6 mb-8">
+        <!-- 誤答リスト -->
+        <div id="wrong-answers-container">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+            <h3 class="text-base font-bold text-slate-800 flex items-center space-x-2">
+              <span class="inline-block w-2.5 h-2.5 bg-red-500 rounded-full"></span>
+              <span>要復習の誤答単語 (<span id="wrong-count">0</span>)</span>
+            </h3>
+            <span class="text-xs text-emerald-600 font-bold">💡 今回間違えた単語は自動的に「❌過去ミス」に蓄積マークされました</span>
+            
+            <!-- 誤答書き出し機能 -->
+            <div class="flex items-center space-x-2 shrink-0">
+              <button id="btn-export-wrong-copy" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center space-x-1" title="ミスした単語をコピー">
+                <i class="fa-solid fa-copy"></i>
+                <span>コピー</span>
+              </button>
+              <button id="btn-export-wrong-file" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center space-x-1" title="テキストファイルを保存">
+                <i class="fa-solid fa-file-arrow-down"></i>
+                <span>ファイル保存</span>
+              </button>
+            </div>
+          </div>
+          <div class="bg-slate-50 rounded-xl border border-slate-100 divide-y divide-slate-200 max-h-72 overflow-y-auto" id="wrong-answers-list">
+            <!-- 動的挿入 -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ボタン群 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <button id="btn-restart" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3.5 rounded-xl transition flex items-center justify-center space-x-2">
+          <i class="fa-solid fa-rotate-left"></i>
+          <span>同じ設定で再挑戦</span>
+        </button>
+        <button id="btn-to-start" class="w-full bg-gradient-to-r from-red-600 to-rose-500 hover:from-red-700 hover:to-rose-600 text-white font-bold py-3.5 rounded-xl transition flex items-center justify-center space-x-2">
+          <i class="fa-solid fa-house"></i>
+          <span>設定に戻る</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. ブックマーク管理画面 -->
+    <section id="screen-bookmarks" class="hidden bg-white rounded-2xl shadow-xl p-6 border border-slate-100 transition-all duration-300">
+      <div class="flex justify-between items-center mb-6">
+        <div>
+          <h2 class="text-xl font-black text-slate-800 flex items-center space-x-2">
+            <i class="fa-solid fa-folder-open text-rose-500"></i>
+            <span>マーク付き単語一覧</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">「星(⭐)」や「はてな(❓)」、「過去ミス(❌)」を付けた苦手単語の管理画面です</p>
+        </div>
+        <button id="btn-close-bookmarks" class="text-slate-400 hover:text-slate-600 font-bold p-2 text-sm bg-slate-100 rounded-full hover:bg-slate-200 transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- フィルター & エクスポート -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+        <div class="flex space-x-1.5 flex-wrap">
+          <button id="bkm-filter-all" class="text-xs bg-rose-500 text-white font-bold px-3 py-1.5 rounded-lg transition">すべて</button>
+          <button id="bkm-filter-star" class="text-xs bg-slate-100 text-slate-600 font-bold px-3 py-1.5 rounded-lg hover:bg-slate-200 transition">
+            <i class="fa-solid fa-star text-yellow-500 mr-1"></i>気になる (⭐)
+          </button>
+          <button id="bkm-filter-question" class="text-xs bg-slate-100 text-slate-600 font-bold px-3 py-1.5 rounded-lg hover:bg-slate-200 transition">
+            <i class="fa-solid fa-circle-question text-blue-500 mr-1"></i>わからない (❓)
+          </button>
+          <button id="bkm-filter-wrong" class="text-xs bg-slate-100 text-slate-600 font-bold px-3 py-1.5 rounded-lg hover:bg-slate-200 transition">
+            <i class="fa-solid fa-circle-xmark text-red-500 mr-1"></i>過去ミス (❌)
+          </button>
+        </div>
+
+        <!-- マーク単語書き出し機能 -->
+        <div class="flex items-center space-x-2 self-end sm:self-auto">
+          <span class="text-xs text-slate-400 font-bold mr-1">リストを書き出す:</span>
+          <button id="btn-export-bookmarks-copy" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center space-x-1" title="表示中のマーク単語をコピー">
+            <i class="fa-solid fa-copy"></i>
+            <span>コピー</span>
+          </button>
+          <button id="btn-export-bookmarks-file" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center space-x-1" title="テキストファイルを保存">
+            <i class="fa-solid fa-file-arrow-down"></i>
+            <span>ファイル保存</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 rounded-xl border border-slate-100 divide-y divide-slate-200 max-h-[380px] overflow-y-auto mb-4" id="bookmarks-full-list">
+        <!-- 動的挿入 -->
+      </div>
+
+      <div class="mt-6 flex flex-wrap gap-3 justify-between items-center">
+        <button id="btn-clear-all-bookmarks" class="text-xs text-red-500 font-bold hover:underline">
+          <i class="fa-solid fa-trash-can mr-1"></i>すべてのマークをクリア
+        </button>
+        <button id="btn-test-bookmarks-now" class="bg-gradient-to-r from-red-600 to-rose-500 text-white font-bold text-xs py-2 px-4 rounded-xl hover:from-red-700 hover:to-rose-600 shadow transition flex items-center space-x-1">
+          <i class="fa-solid fa-spell-check"></i>
+          <span>このリストからテスト開始</span>
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="bg-slate-100 border-t border-slate-200 text-center py-4 text-xs text-slate-400">
+    <p>© 英単語ターゲット1900 (6訂版) 非公式自習用アプリ</p>
+  </footer>
+
+  <!-- Firebase クラウド初期設定 & システム接続ロジック -->
+  <script>
+    // -------------------------------------------------------------
+    // Firebase設定 (サイトとしてホスティングまたは公開する際に使用)
+    // -------------------------------------------------------------
+    const firebaseConfig = {
+      apiKey: "", // runtimeで動的に設定されます
+      authDomain: "target1900-ultimate-auth",
+      projectId: "target1900-ultimate-db",
+      storageBucket: "target1900-ultimate-storage",
+      messagingSenderId: "123456789",
+      appId: "1:123456789:web:abcdef"
+    };
+
+    // Firebaseの初期化
+    const app = firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'target-1900-app';
+
+    // クラウド同期状態監視エレメント
+    const syncStatusDot = document.getElementById('sync-status-dot');
+    const syncStatusText = document.getElementById('sync-status-text');
+    const displayUserId = document.getElementById('display-user-id');
+    const inputMyIdReadonly = document.getElementById('input-my-id-readonly');
+    const loaderScreen = document.getElementById('loader-screen');
+
+    let currentUser = null;
+
+    // クラウドとの自動同期開始
+    const initAuthAndSync = async () => {
+      try {
+        setSyncStatus('syncing', 'クラウドに接続中...');
+        
+        // 1. Firebaseに認証 (RULE 3: Auth Before Queries)
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await auth.signInWithCustomToken(__initial_auth_token);
+        } else {
+          await auth.signInAnonymously();
+        }
+      } catch (err) {
+        console.error("Auth error", err);
+        setSyncStatus('error', 'オフラインモード (ローカルに保存されます)');
+        hideLoader();
+      }
+    };
+
+    // Firebase認証イベント監視
+    auth.onAuthStateChanged(async (user) => {
+      if (user) {
+        currentUser = user;
+        displayUserId.textContent = user.uid;
+        inputMyIdReadonly.value = user.uid;
+        setSyncStatus('success', 'クラウドと同期済み');
+        
+        // 2. クラウドデータの復元 & リアルタイム同期開始 (RULE 1, 2, 3準拠)
+        startRealtimeSync();
+      } else {
+        currentUser = null;
+        setSyncStatus('offline', '未ログイン状態');
+      }
+    });
+
+    function setSyncStatus(state, text) {
+      syncStatusText.textContent = text;
+      syncStatusDot.className = "inline-block w-2 h-2 rounded-full";
+      if (state === 'success') {
+        syncStatusDot.classList.add('bg-emerald-400');
+      } else if (state === 'syncing') {
+        syncStatusDot.classList.add('bg-yellow-400', 'loading-pulse');
+      } else if (state === 'error' || state === 'offline') {
+        syncStatusDot.classList.add('bg-slate-400');
+      }
+    }
+
+    function hideLoader() {
+      loaderScreen.classList.add('hidden');
+      screenStart.classList.remove('hidden');
+    }
+
+    // -------------------------------------------------------------
+    // クラウドデータ (Firestore) リアルタイム同期
+    // -------------------------------------------------------------
+    function startRealtimeSync() {
+      if (!currentUser) return;
+
+      // RULE 1: Strict Paths (プライベートデータとして保存)
+      const userRef = firebase.firestore().doc(db, 'artifacts', appId, 'users', currentUser.uid, 'userState', 'main');
+
+      // クラウドの変更を監視して、手元のデータをリアルタイム更新 (指数バックオフ & リトライ内蔵)
+      let retryDelay = 1000;
+      const listenToCloud = () => {
+        userRef.onSnapshot(docSnap => {
+          if (docSnap.exists()) {
+            const cloudData = docSnap.data();
+            
+            // クラウドからブックマーク(マーク一覧)を復元
+            if (cloudData.bookmarks) {
+              bookmarks = cloudData.bookmarks;
+              localStorage.setItem('target1900_bookmarks_v3', JSON.stringify(bookmarks));
+            }
+            
+            // クラウドからインポート単語データを復元
+            if (cloudData.rawVocabularyData) {
+              textareaRawData.value = cloudData.rawVocabularyData;
+              localStorage.setItem('target1900_raw_data_v8', cloudData.rawVocabularyData);
+              loadAndParseData(cloudData.rawVocabularyData);
+            }
+          } else {
+            // クラウドにデータが何もない場合は、ローカルの既存データをクラウドに初期アップロード
+            uploadDataToCloud();
+          }
+          hideLoader();
+          updateMarkedCountInfo();
+        }, err => {
+          console.error("Firestore Listen error, retrying...", err);
+          setTimeout(listenToCloud, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 16000); // 最大16秒までバックオフ
+        });
+      };
+
+      listenToCloud();
+    }
+
+    // 変更した状態をクラウド(Firestore)へ保存
+    async function uploadDataToCloud() {
+      if (!currentUser) return;
+      const userRef = firebase.firestore().doc(db, 'artifacts', appId, 'users', currentUser.uid, 'userState', 'main');
+
+      try {
+        setSyncStatus('syncing', 'クラウドに保存中...');
+        await firebase.firestore().setDoc(userRef, {
+          bookmarks: bookmarks,
+          rawVocabularyData: textareaRawData.value,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        setSyncStatus('success', 'クラウドと同期済み');
+      } catch (err) {
+        console.error("Failed to sync with Firestore", err);
+        setSyncStatus('error', 'オフライン（ローカルに保存）');
+      }
+    }
+
+    // -------------------------------------------------------------
+    // アカウント同期（User ID 結合）処理
+    // -------------------------------------------------------------
+    async function executeDeviceSync() {
+      const targetId = document.getElementById('input-sync-target-id').value.trim();
+      if (!targetId) {
+        alert("UserIDを入力してください。");
+        return;
+      }
+      if (targetId === currentUser?.uid) {
+        alert("現在のUserIDと同じIDです。");
+        return;
+      }
+
+      if (!confirm("指定されたUserIDのデータと、現在のデータをマージします。よろしいですか？")) {
+        return;
+      }
+
+      setSyncStatus('syncing', 'アカウントデータを結合中...');
+      try {
+        // 相手のアカウントからデータを取得
+        const targetRef = firebase.firestore().doc(db, 'artifacts', appId, 'users', targetId, 'userState', 'main');
+        const targetSnap = await firebase.firestore().getDoc(targetRef);
+
+        if (targetSnap.exists()) {
+          const targetData = targetSnap.data();
+
+          // ブックマークのマージ
+          if (targetData.bookmarks) {
+            bookmarks = { ...bookmarks, ...targetData.bookmarks };
+          }
+          
+          // 単語データのマージ（相手のデータが空でなければそちらを優先または合体）
+          if (targetData.rawVocabularyData && targetData.rawVocabularyData.length > textareaRawData.value.length) {
+            textareaRawData.value = targetData.rawVocabularyData;
+          }
+
+          // クラウドに書き込み
+          await uploadDataToCloud();
+          loadAndParseData(textareaRawData.value);
+          document.getElementById('panel-sync-device').classList.add('hidden');
+          showToast("同期が完了しました！");
+        } else {
+          alert("入力されたUserIDのデータがサーバー上に見つかりません。");
+          setSyncStatus('success', 'クラウドと同期済み');
+        }
+      } catch (err) {
+        console.error("Sync merge error", err);
+        alert("同期中にエラーが発生しました。");
+        setSyncStatus('error', '同期エラー');
+      }
+    }
+  </script>
+
+  <!-- システムロジック & デフォルトデータ定義 -->
+  <script>
+    // デフォルト250単語TSVテキスト定義
+    const defaultRawData = `新	1	create	を創り出す；を引き起こす	動詞
+2	increase	増加する（⇔ decrease ⇒ 223）；を増やす	動詞
+3	improve	を向上させる；よくなる	動詞
+新	4	mean	を意味する；（...する）つもりである（to do）	動詞
+新	5	own	を所有している；（事実・罪など）を認める	動詞
+6	include	を含む（⇔ exclude ⇒ 1009）	動詞
+7	consider	を見なす；について考える	動詞
+8	allow	を許す；を与える；（～を）考慮に入れる（for）	動詞
+9	suggest	を提案する；を暗示する	動詞
+10	produce	を生産する；を取り出す	動詞
+新	11	decide	を決める；に決着をつける	動詞
+12	offer	を提供する，申し出る	動詞
+13	require	を要求する；を必要とする	動詞
+14	share	を共有する；を分担する	動詞
+15	store	を保存する；を蓄える	動詞
+16	tend	傾向がある；を世話する	動詞
+17	concern	〔受身形で〕心配している；〔受身形で〕（～に）関係する（with）；に関連する	動詞
+18	describe	について述べる，を説明する	動詞
+19	involve	を関与させる；を伴う	動詞
+20	reduce	を減らす；を（～に）変える（to）	動詞
+新	21	design	を設計する；を計画する	動詞
+22	force	に強いる；を強要する	動詞
+新	23	limit	を制限［規制］する	動詞
+24	bear	に耐える（≒ endure ⇒ 824）；を負う；を産む；を（心に）抱く	動詞
+25	affect	に影響を及ぼす（≒ influence ⇒ 49）；を感動させる	動詞
+26	deal	〔deal withで〕を処理する；〔deal inで〕を商う；を分配する	動詞
+27	avoid	を避ける	動詞
+28	relate	を関連づける；（～に）関連する（to）	動詞
+29	realize	に気づく；を実現する	動詞
+30	encourage	を奨励する；を励ます（⇔ discourage ⇒ 706）	動詞
+31	compare	を比較する；を（～に）たとえる（to）	動詞
+新	32	measure	を測る；を（比較して）評価する	動詞
+33	exist	存在する；生存する	動詞
+新	34	mark	に印をつける；を（記号で）示す；に汚れをつける	動詞
+35	challenge	に異議を唱える；（人）に挑む	動詞
+36	depend	頼る；～次第である	動詞
+37	object	反対する；（...）と言って反対する（that節）	動詞
+38	demand	を要求する	動詞
+新	39	found	を設立する；（理論など）を（～に基づいて）築く（on）	動詞
+40	complete	を完成させる，仕上げる	動詞
+新	41	idea	考え，思いつき；理解；見解；概念	名詞
+42	accord	一致；合意，協定	名詞
+新	43	company	会社；〔集合的に〕仲間；（仲間と）一緒にいること；一座	名詞
+44	interest	興味；利子；利害	名詞
+新	45	research	（～についての）研究，調査（into / on / in）	名詞
+46	cause	原因（⇔ effect ⇒ 48）；理由；大義	名詞
+新	47	reason	理由；（...する）根拠（to do）；理性；分別	名詞
+48	effect	影響，効果；結果	名詞
+49	influence	影響（力）	名詞
+50	situation	状況；（人の置かれた）立場	名詞
+51	environment	環境（≒ surroundings）	名詞
+52	skill	技能；熟練	名詞
+53	matter	事柄；問題；〔～s〕事態；〔the ～〕困難；物質	名詞
+54	view	（～についての）見解（on / about）；（～に対する）（特定の）見方（of）；眺め	名詞
+55	value	価値；価格；評価；〔～s〕価値観	名詞
+56	species	（生物の）種；種類	名詞
+57	thought	考え；思考	名詞
+新	58	knowledge	知識；知っていること；認識	名詞
+59	memory	記憶（力）；（～の）思い出（of）	名詞
+60	practice	実践，実行；（社会の）慣習；練習	名詞
+61	benefit	利益，恩恵；給付金	名詞
+62	theory	学説；理論；原理；推測	名詞
+63	issue	問題（点）；発行（物）；発表	名詞
+64	experiment	（～を対象とする）実験（on）	名詞
+65	article	記事；条項；品物	名詞
+66	focus	焦点；関心の的	名詞
+67	subject	話題；科目；主題；被験者	名詞
+新	68	project	計画；事業；研究計画	名詞
+69	quality	質（⇔ quantity ⇒ 471）；特質	名詞
+新	70	role	役割；（俳優などの）役	名詞
+71	term	（専門）用語；〔～s〕条件；〔～s〕間柄；学期	名詞
+72	statement	声明；主張；明細書	名詞
+73	material	材料，素材；資料；生地	名詞
+74	evidence	証拠	名詞
+新	75	source	（～の）源，根源（of）；出所，情報源	名詞
+新	76	community	（共同）社会，～界；地域社会；地域住民	名詞
+77	technology	科学技術；応用技術	名詞
+新	78	culture	文化；教養；耕作；養殖；培養	名詞
+79	appropriate	（～に）適切な（for / to）	形容詞
+80	likely	ありそうな（⇔ unlikely ありそうもない）	形容詞
+81	possible	可能な；可能性のある	形容詞
+82	individual	個々の；個人の	形容詞
+83	public	公の（⇔ private 私的な）；公衆の；公開の	形容詞
+84	common	共通の；普通の；一般の	形容詞
+85	certain	確信して；確かな；ある；一定の	形容詞
+86	similar	似ている，類似した；同様の	形容詞
+87	recent	最近の	形容詞
+新	88	major	主要な；大きい（ほうの）；長調の	形容詞
+89	patient	忍耐強い；勤勉な	形容詞
+90	particular	特定の；特別の；（～について）やかましい（about）	形容詞
+91	physical	身体の（⇔ mental ⇒ 183）；物質的な；物理学の	形容詞
+92	various	さまざまな；いくつかの	形容詞
+93	available	手に入る；利用できる；手が空いている	形容詞
+94	native	出生地の；原産の；生得の	形容詞
+95	political	政治（上）の	形容詞
+96	due	予定された；（支払）期日で；しかるべき	形容詞
+97	blank	空白の；無表情な；がらんとした	形容詞
+98	ancient	古代の；昔からの	形容詞
+99	correct	正しい；適切な	形容詞
+100	despite	～にもかかわらず（≒ in spite of）	前置詞
+101	notice	に気づく	動詞
+102	refer	言及する，関連する；参照する	動詞
+103	approach	に近づく；に取り組む	動詞
+104	wonder	かなと思う；（に）驚く（at）	動詞
+新	105	imagine	（を）想像する；（を）推測する	動詞
+106	recognize	を識別できる；を認める	動詞
+新	107	solve	を解く，解明する；（困難など）を解決する	動詞
+108	occur	起こる；心に浮かぶ；現れる	動詞
+109	argue	と主張する（≒ claim ⇒ 110, maintain ⇒ 206）；議論する	動詞
+110	claim	と主張する；を（自分のものとして）要求する	動詞
+111	express	を表す，述べる	動詞
+新	112	draw	を引き出す；を引く；を描く；近づく	動詞
+113	waste	を浪費する，無駄にする	動詞
+114	advance	を進める；進歩する	動詞
+115	spread	を広める；広がる	動詞
+116	prepare	を準備する；を調理する；（～のために）準備をする（for）	動詞
+117	gain	を獲得する；（を）増す	動詞
+新	118	achieve	を達成する；を成し遂げる	動詞
+119	establish	を確立する；を設立する	動詞
+120	supply	を供給する	動詞
+121	suppose	と思う；と仮定する	動詞
+122	perform	（を）行う；（を）演じる	動詞
+123	prefer	のほうを好む	動詞
+124	determine	を決定する；を正確に知る	動詞
+125	treat	を扱う；を治療する	動詞
+126	prove	を証明する；判明する，わかる	動詞
+127	apply	を適用［応用］する；申し込む；（～に）適用される（to / in）	動詞
+128	mention	に言及する；と言う	動詞
+新	129	communicate	（～と）情報交換をする（with）；を伝達する	動詞
+130	contain	を含む；を収容する；（感情など）を抑える	動詞
+新	131	contact	と連絡を取る；接触する	動詞
+132	regard	を見なす；を見る；を評価する	動詞
+133	respect	を尊敬する；を尊重する	動詞
+134	search	捜す；を捜索する；を詳しく調べる	動詞
+135	connect	をつなぐ；を関連づける	動詞
+136	decline	減少する；衰退する；を断る	動詞
+137	prevent	を妨げる；を防ぐ	動詞
+138	suffer	苦しむ；患う；（苦痛など）を経験する	動詞
+139	survive	を切り抜けて生き残る；より長生きする	動詞
+140	publish	を出版する；を公表する	動詞
+141	opportunity	機会（≒ chance）	名詞
+新	142	task	（課せられた）仕事，作業；課題；タスク	名詞
+143	industry	産業；勤勉	名詞
+144	medium	（情報伝達の）媒体；手段	名詞
+145	economy	経済（状態）；経済圏；節約	名詞
+新	146	policy	政策，方針；（個人の）主義	名詞
+147	account	説明；勘定；口座	名詞
+148	trade	貿易；商売，取引	名詞
+新	149	model	模範；モデル；模型	名詞
+150	figure	数字；姿；人物	名詞
+151	cell	細胞；独房	名詞
+新	152	image	印象，イメージ；画像	名詞
+153	emotion	感情，情動；感動	名詞
+154	stress	ストレス；圧力	名詞
+155	decade	10年間	名詞
+156	range	範囲；射程距離	名詞
+新	157	character	性格，個性；特徴；登場人物	名詞
+158	advantage	利点；優勢	名詞
+新	159	phrase	句；成句；言葉遣い	名詞
+新	160	damage	損害，損傷；〔～s〕損害賠償金	名詞
+新	161	impact	影響；（激しい）衝突	名詞
+162	method	方法；体系	名詞
+163	resource	〔通例～s〕資源；〔通例～s〕資金	名詞
+164	region	地域；領域	名詞
+165	medicine	薬；医学	名詞
+166	detail	〔～s〕詳細（な情報），細部	名詞
+167	feature	特徴；〔通例～s〕顔つき	名詞
+168	function	機能；関数	名詞
+169	access	利用，入手；接近	名詞
+新	170	item	品目，項目	名詞
+171	income	収入；所得	名詞
+172	attitude	態度；考え方，心構え	名詞
+新	173	site	用地，場所；跡地；サイト	名詞
+174	aspect	（物事の）側面；観点	名詞
+175	structure	構造；体系	名詞
+176	habit	習慣，癖	名詞
+新	177	link	関連，つながり	名詞
+新	178	instance	（具体的な）例，実例	名詞
+179	positive	肯定的な；積極的な	形容詞
+180	negative	否定的な；消極的な	形容詞
+181	complex	複雑な；複合（体）の	形容詞
+182	current	現在の；現代の	形容詞
+183	mental	精神の；知能の	形容詞
+184	specific	特定の；明確な，具体的な	形容詞
+185	significant	重要な，重大な	形容詞
+186	essential	（～に）必要不可欠な；本質的な	形容詞
+187	official	公用の；公式の	形容詞
+188	financial	財政（上）の	形容詞
+189	academic	学問の；大学の	形容詞
+190	aware	気づいて，知って	形容詞
+191	worth	に値する（doing）；の価値がある	形容詞
+192	potential	潜在的な；可能性を秘めた	形容詞
+193	active	積極的な；活動的な	形容詞
+新	194	digital	デジタル方式の	形容詞
+195	mobile	可動［移動］式の	形容詞
+196	novel	斬新な，目新しい	形容詞
+197	plastic	柔軟な；プラスチックの	形容詞
+198	chemical	化学の，化学的な	形容詞
+199	necessary	必要な（≒ essential ⇒ 186）	形容詞
+200	eventually	結局（は）	副詞
+201	identify	を特定する；を（～と）同一視する	動詞
+202	represent	を表す；を代表する	動詞
+203	indicate	を指し示す；を述べる	動詞
+204	manage	をなんとか成し遂げる；を管理する	動詞
+205	attend	に出席する；世話する	動詞
+206	maintain	を維持する；と主張する	動詞
+207	survey	を調査する；概観する	動詞
+208	replace	に取って代わる	動詞
+新	209	sort	を（～に）分類する（into）	動詞
+210	conduct	（調査・実験など）を実施する	動詞
+211	associate	を結び付けて考える	動詞
+212	attempt	を試みる，企てる	動詞
+213	promote	を促進する	動詞
+214	earn	を稼ぐ；を得る	動詞
+新	215	unite	を団結させる；結合する	動詞
+新	216	feed	に食べ物［乳］を与える	動詞
+217	seek	を追い求める	動詞
+218	observe	に気づく；を観察する	動詞
+219	reveal	を明らかにする；を見せる	動詞
+220	estimate	と推定する；を見積もる	動詞
+221	reflect	を反映する；（を）熟考する	動詞
+222	attract	を引きつける	動詞
+223	decrease	減少する（⇔ increase ⇒ 2）	動詞
+224	ignore	を無視する	動詞
+225	match	（と）合う；に匹敵する	動詞
+226	define	を定義する；を明確にする	動詞
+227	adapt	適応する；適合させる	動詞
+228	contribute	貢献する，一因となる	動詞
+新	229	exchange	（を）交換する；両替する	動詞
+230	display	を示す；を発揮する	動詞
+231	respond	反応する；答える	動詞
+232	hide	を隠す；隠れる	動詞
+233	doubt	ではないと思う；を疑う	動詞
+234	remove	を取り除く	動詞
+新	235	wind	（ねじなど）を巻く；曲がりくねる	動詞
+236	assume	を当然のことと思う，と仮定する	動詞
+237	relax	くつろぐ；を緩める	動詞
+238	satisfy	を満足させる	動詞
+239	desire	を強く望む	動詞
+240	succeed	（～に）成功する（in）	動詞
+新	241	concept	概念；考え	名詞
+新	242	fashion	流行，ファッション	名詞
+243	device	装置，機器	名詞
+244	charge	料金；世話；管理	名詞
+245	contrast	（～との）対照（with / to）	名詞
+246	colleague	（職場の）同僚	名詞
+247	pain	苦痛，痛み	名詞
+248	bill	請求書	名詞
+249	content	内容，中身	名詞
+新	250	section	部門；部分；地区	名詞`;
+
+    // 起動時に自動で Firebase を呼び出し同期する
+    initAuthAndSync();
+
+    // デバイス同期パネルトグル
+    document.getElementById('btn-toggle-sync-panel').addEventListener('click', () => {
+      document.getElementById('panel-sync-device').classList.toggle('hidden');
+      document.getElementById('panel-sync-device').scrollIntoView({ behavior: 'smooth' });
+    });
+    document.getElementById('btn-close-sync-panel').addEventListener('click', () => {
+      document.getElementById('panel-sync-device').classList.add('hidden');
+    });
+
+    // 自分のUserIDコピー
+    document.getElementById('btn-copy-my-id').addEventListener('click', () => {
+      copyTextToClipboard(inputMyIdReadonly.value);
+    });
+
+    // 同期実行
+    document.getElementById('btn-execute-sync').addEventListener('click', executeDeviceSync);
+
+    // クイズ用自動遷移タイマー
+    function resetAutoNextTimer() {
+      if (autoNextTimeout) {
+        clearTimeout(autoNextTimeout);
+        autoNextTimeout = null;
+      }
+    }
+  </script>
+
+  <!-- 既存システムロジック -->
+  <script>
+    // --- テキストパーサー (自由形式切り分け) ---
+    function loadAndParseData(text) {
+      const lines = text.split('\n');
+      const parsed = [];
+      
+      lines.forEach(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+
+        let isNew = false;
+        let workStr = trimmed;
+        
+        if (workStr.startsWith('新')) {
+          isNew = true;
+          workStr = workStr.substring(1).trim();
+        }
+
+        const parts = workStr.split(/\t+/);
+        let finalParts = parts;
+        if (parts.length < 2) {
+          finalParts = workStr.split(/\s{2,}/);
+        }
+        if (finalParts.length < 2) {
+          finalParts = workStr.split(/\s+/);
+        }
+
+        if (finalParts.length < 3) return;
+
+        const id = parseInt(finalParts[0]);
+        if (isNaN(id)) return;
+
+        const word = finalParts[1].trim();
+        let meaningAndPart = finalParts.slice(2).join(' ').trim();
+        let part = 'その他';
+        let meaning = meaningAndPart;
+
+        const knownParts = ['動詞', '名詞', '形容詞', '副詞', '前置詞', '接続詞', '間投詞'];
+        knownParts.forEach(p => {
+          if (meaningAndPart.endsWith(p)) {
+            part = p;
+            meaning = meaningAndPart.substring(0, meaningAndPart.length - p.length).trim();
+          }
+        });
+
+        parsed.push({
+          id: id,
+          isNew: isNew,
+          word: word,
+          meaning: meaning,
+          part: part
+        });
+      });
+
+      parsed.sort((a, b) => a.id - b.id);
+      vocabulary = parsed;
+      
+      if (vocabulary.length > 0) {
+        const lastWord = vocabulary[vocabulary.length - 1];
+        maxRangeLabel.textContent = `No.1 〜 ${lastWord.id}`;
+        inputEnd.max = lastWord.id;
+        if (parseInt(inputEnd.value) > lastWord.id) {
+          inputEnd.value = lastWord.id;
+        }
+      }
+      updateRangePreview();
+      updateMarkedCountInfo();
+    }
+
+    // 項目行レンダリング (⭐ ❓ ❌ を完備)
+    function renderWordListRow(item) {
+      const row = document.createElement('div');
+      row.className = "p-4 flex flex-col sm:flex-row sm:items-center justify-between hover:bg-slate-100/50 transition gap-3";
+      const state = bookmarks[item.id] || { star: false, question: false, wrong: false };
+      
+      row.innerHTML = `
+        <div class="flex-grow">
+          <div class="flex items-center gap-1.5 mb-1">
+            ${item.isNew ? '<span class="bg-yellow-400 text-slate-900 text-[9px] font-black px-1.5 py-0.2 rounded-full">新</span>' : ''}
+            <span class="text-xs text-slate-400 font-bold">No.${item.id} [${item.part}]</span>
+          </div>
+          <div class="flex items-center space-x-2 flex-wrap">
+            <p class="text-lg font-bold text-slate-800">${item.word}</p>
+            <button class="btn-row-speak text-slate-400 hover:text-slate-600 transition" data-word="${item.word}">
+              <i class="fa-solid fa-volume-high text-sm"></i>
+            </button>
+            <span class="text-sm font-medium text-slate-500"> — ${item.meaning}</span>
+          </div>
+        </div>
+        <div class="flex items-center space-x-1.5 shrink-0 self-end sm:self-auto">
+          <!-- ⭐ボタン -->
+          <button class="btn-toggle-star w-8 h-8 rounded-full ${state.star ? 'bg-yellow-50 text-yellow-500 border border-yellow-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} transition flex items-center justify-center" data-id="${item.id}">
+            <i class="${state.star ? 'fa-solid' : 'fa-regular'} fa-star text-sm"></i>
+          </button>
+          <!-- ❓ボタン -->
+          <button class="btn-toggle-question w-8 h-8 rounded-full ${state.question ? 'bg-blue-50 text-blue-500 border border-blue-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} transition flex items-center justify-center" data-id="${item.id}">
+            <i class="fa-solid ${state.question ? 'fa-circle-question' : 'fa-question'} text-sm"></i>
+          </button>
+          <!-- ❌ボタン -->
+          <button class="btn-toggle-wrong w-8 h-8 rounded-full ${state.wrong ? 'bg-red-50 text-red-500 border border-red-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} transition flex items-center justify-center" data-id="${item.id}">
+            <i class="fa-solid ${state.wrong ? 'fa-circle-xmark' : 'fa-xmark'} text-sm"></i>
+          </button>
+        </div>
+      `;
+
+      // スピーカ発音
+      row.querySelector('.btn-row-speak').addEventListener('click', (e) => {
+        speakEnglishWord(e.currentTarget.dataset.word);
+      });
+
+      // トグル⭐
+      row.querySelector('.btn-toggle-star').addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        const id = btn.dataset.id;
+        if (!bookmarks[id]) bookmarks[id] = { star: false, question: false, wrong: false };
+        bookmarks[id].star = !bookmarks[id].star;
+        if (!bookmarks[id].star && !bookmarks[id].question && !bookmarks[id].wrong) delete bookmarks[id];
+        saveBookmarks();
+        uploadDataToCloud(); // クラウドへ保存
+        
+        const hasStar = bookmarks[id]?.star || false;
+        btn.className = `btn-toggle-star w-8 h-8 rounded-full ${hasStar ? 'bg-yellow-50 text-yellow-500 border border-yellow-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} transition flex items-center justify-center`;
+        btn.innerHTML = `<i class="${hasStar ? 'fa-solid' : 'fa-regular'} fa-star text-sm"></i>`;
+        updateMarkedCountInfo();
+      });
+
+      // トグル❓
+      row.querySelector('.btn-toggle-question').addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        const id = btn.dataset.id;
+        if (!bookmarks[id]) bookmarks[id] = { star: false, question: false, wrong: false };
+        bookmarks[id].question = !bookmarks[id].question;
+        if (!bookmarks[id].star && !bookmarks[id].question && !bookmarks[id].wrong) delete bookmarks[id];
+        saveBookmarks();
+        uploadDataToCloud(); // クラウドへ保存
+        
+        const hasQuestion = bookmarks[id]?.question || false;
+        btn.className = `btn-toggle-question w-8 h-8 rounded-full ${hasQuestion ? 'bg-blue-50 text-blue-500 border border-blue-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} transition flex items-center justify-center`;
+        btn.innerHTML = `<i class="fa-solid ${hasQuestion ? 'fa-circle-question' : 'fa-question'} text-sm"></i>`;
+        updateMarkedCountInfo();
+      });
+
+      // トグル❌
+      row.querySelector('.btn-toggle-wrong').addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        const id = btn.dataset.id;
+        if (!bookmarks[id]) bookmarks[id] = { star: false, question: false, wrong: false };
+        bookmarks[id].wrong = !bookmarks[id].wrong;
+        if (!bookmarks[id].star && !bookmarks[id].question && !bookmarks[id].wrong) delete bookmarks[id];
+        saveBookmarks();
+        uploadDataToCloud(); // クラウドへ保存
+        
+        const hasWrong = bookmarks[id]?.wrong || false;
+        btn.className = `btn-toggle-wrong w-8 h-8 rounded-full ${hasWrong ? 'bg-red-50 text-red-500 border border-red-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} transition flex items-center justify-center`;
+        btn.innerHTML = `<i class="fa-solid ${hasWrong ? 'fa-circle-xmark' : 'fa-xmark'} text-sm"></i>`;
+        updateMarkedCountInfo();
+      });
+
+      return row;
+    }
+
+    // ブックマークフィルター
+    function getCurrentlyFilteredBookmarks() {
+      const markedIds = Object.keys(bookmarks).map(id => parseInt(id));
+      const list = vocabulary.filter(item => markedIds.includes(item.id));
+      return list.filter(item => {
+        const state = bookmarks[item.id];
+        if (!state) return false;
+        if (bookmarkActiveFilter === 'star') return state.star;
+        if (bookmarkActiveFilter === 'question') return state.question;
+        if (bookmarkActiveFilter === 'wrong') return state.wrong;
+        return true;
+      });
+    }
+
+    // スマートな開閉
+    function openBookmarkManager() {
+      if (!screenQuiz.classList.contains('hidden')) {
+        activeScreenBeforeBookmark = screenQuiz;
+      } else if (!screenResult.classList.contains('hidden')) {
+        activeScreenBeforeBookmark = screenResult;
+      } else {
+        activeScreenBeforeBookmark = screenStart;
+      }
+
+      bookmarkActiveFilter = 'all';
+      [screenStart, screenQuiz, screenResult].forEach(s => s.classList.add('hidden'));
+      screenBookmarks.classList.remove('hidden');
+      renderBookmarkList();
+    }
+
+    function closeBookmarkManager() {
+      screenBookmarks.classList.add('hidden');
+      if (activeScreenBeforeBookmark) {
+        activeScreenBeforeBookmark.classList.remove('hidden');
+      } else {
+        screenStart.classList.remove('hidden');
+      }
+    }
+
+    function setBookmarkListFilter(filter) {
+      bookmarkActiveFilter = filter;
+      [bkmFilterAll, bkmFilterStar, bkmFilterQuestion, bkmFilterWrong].forEach(btn => {
+        btn.classList.remove('bg-rose-500', 'text-white');
+        btn.classList.add('bg-slate-100', 'text-slate-600');
+      });
+
+      if (filter === 'all') bkmFilterAll.className = "text-xs bg-rose-500 text-white font-bold px-3 py-1.5 rounded-lg transition";
+      else if (filter === 'star') bkmFilterStar.className = "text-xs bg-rose-500 text-white font-bold px-3 py-1.5 rounded-lg transition";
+      else if (filter === 'question') bkmFilterQuestion.className = "text-xs bg-rose-500 text-white font-bold px-3 py-1.5 rounded-lg transition";
+      else if (filter === 'wrong') bkmFilterWrong.className = "text-xs bg-rose-500 text-white font-bold px-3 py-1.5 rounded-lg transition";
+
+      renderBookmarkList();
+    }
+
+    function renderBookmarkList() {
+      bookmarksFullList.innerHTML = '';
+      const filteredList = getCurrentlyFilteredBookmarks();
+
+      if (filteredList.length === 0) {
+        bookmarksFullList.innerHTML = `
+          <div class="p-8 text-center text-slate-400">
+            <i class="fa-solid fa-face-meh text-3xl mb-2 block"></i>
+            <p class="text-sm font-semibold">該当する単語はありません</p>
+          </div>`;
+        return;
+      }
+
+      filteredList.forEach(item => {
+        bookmarksFullList.appendChild(renderWordListRow(item));
+      });
+    }
+
+    // クイズ処理
+    function startQuiz() {
+      resetAutoNextTimer();
+      let filtered = (config.mode === 'normal') 
+        ? vocabulary.filter(item => item.id >= config.startNo && item.id <= config.endNo)
+        : getMarkedWordsByFilter();
+      
+      if (filtered.length === 0) {
+        alert('対象の単語が見つかりませんでした。');
+        return;
+      }
+
+      let count = filtered.length;
+      if (config.questionCount !== 'all') {
+        count = Math.min(parseInt(config.questionCount), filtered.length);
+      }
+
+      let targetList = [...filtered];
+      
+      const shouldShuffle = document.getElementById('opt-shuffle').checked;
+      if (shouldShuffle) {
+        for (let i = targetList.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [targetList[i], targetList[j]] = [targetList[j], targetList[i]];
+        }
+      }
+
+      quizList = targetList.slice(0, count);
+      currentIdx = 0;
+      score = 0;
+      wrongAnswers = [];
+
+      showScreen(screenQuiz);
+      showQuestion();
+    }
+
+    function toggleBookmarkOnQuiz(type) {
+      const wordId = quizList[currentIdx].id;
+      if (!bookmarks[wordId]) bookmarks[wordId] = { star: false, question: false, wrong: false };
+
+      if (type === 'star') bookmarks[wordId].star = !bookmarks[wordId].star;
+      else if (type === 'question') bookmarks[wordId].question = !bookmarks[wordId].question;
+      else if (type === 'wrong') bookmarks[wordId].wrong = !bookmarks[wordId].wrong;
+
+      if (!bookmarks[wordId].star && !bookmarks[wordId].question && !bookmarks[wordId].wrong) delete bookmarks[wordId];
+      saveBookmarks();
+      uploadDataToCloud(); // クラウド保存
+      updateQuizBookmarkButtons(quizList[currentIdx]);
+    }
+
+    function updateQuizBookmarkButtons(word) {
+      const state = bookmarks[word.id] || { star: false, question: false, wrong: false };
+      btnQuizStar.innerHTML = state.star ? '<i class="fa-solid fa-star text-yellow-400"></i>' : '<i class="fa-regular fa-star text-white"></i>';
+      btnQuizQuestion.innerHTML = state.question ? '<i class="fa-solid fa-circle-question text-blue-400"></i>' : '<i class="fa-regular fa-circle-question text-white"></i>';
+      btnQuizWrong.innerHTML = state.wrong ? '<i class="fa-solid fa-circle-xmark text-red-500"></i>' : '<i class="fa-regular fa-circle-xmark text-white"></i>';
+    }
+
+    function showQuestion() {
+      resetAutoNextTimer();
+      hasAnswered = false;
+      feedbackPanel.classList.add('hidden');
+      const currentWord = quizList[currentIdx];
+
+      quizProgressText.textContent = `Q. ${currentIdx + 1} / ${quizList.length}`;
+      quizProgressBar.style.width = `${((currentIdx + 1) / quizList.length) * 100}%`;
+
+      if (currentWord.isNew) wordNewBadge.classList.remove('hidden');
+      else wordNewBadge.classList.add('hidden');
+
+      updateQuizBookmarkButtons(currentWord);
+      wordIdTag.textContent = `No. ${currentWord.id}`;
+      wordSpelling.textContent = currentWord.word;
+      wordPart.textContent = `[ ${currentWord.part} ]`;
+
+      const isVoiceEnabled = document.getElementById('opt-voice').checked;
+      if (isVoiceEnabled) {
+        speakEnglishWord(currentWord.word);
+      }
+
+      const options = generateOptions(currentWord);
+      const optionButtons = document.querySelectorAll('.option-btn');
+      
+      optionButtons.forEach((btn, index) => {
+        btn.className = "option-btn w-full p-4 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-left hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition duration-200 flex items-center justify-between";
+        btn.querySelector('.option-text').textContent = options[index].meaning;
+        btn.dataset.isCorrect = options[index].isCorrect;
+        const mark = btn.querySelector('.feedback-mark');
+        if (mark) mark.remove();
+      });
+    }
+
+    function generateOptions(correctWord) {
+      let samePartPool = vocabulary.filter(item => item.part === correctWord.part && item.id !== correctWord.id);
+      let generalPool = vocabulary.filter(item => item.id !== correctWord.id);
+      let dummyPool = samePartPool.length >= 3 ? samePartPool : generalPool;
+      dummyPool = [...dummyPool].sort(() => Math.random() - 0.5);
+
+      const options = [{ meaning: correctWord.meaning, isCorrect: true }];
+      for (let i = 0; i < 3; i++) {
+        options.push({ meaning: dummyPool[i] ? dummyPool[i].meaning : `ダミー選択肢${i}`, isCorrect: false });
+      }
+      return options.sort(() => Math.random() - 0.5);
+    }
+
+    function selectOption(index) {
+      if (hasAnswered) return;
+      hasAnswered = true;
+
+      const optionButtons = document.querySelectorAll('.option-btn');
+      const selectedBtn = optionButtons[index];
+      const isCorrect = selectedBtn.dataset.isCorrect === 'true';
+
+      playSound(isCorrect);
+      const currentWord = quizList[currentIdx];
+
+      if (isCorrect) {
+        score++;
+        selectedBtn.className = "option-btn w-full p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-700 font-bold text-left flex items-center justify-between";
+        appendMark(selectedBtn, 'fa-circle-check', 'text-emerald-500');
+        showFeedback(true, "正解です！");
+      } else {
+        selectedBtn.className = "option-btn w-full p-4 rounded-xl border-2 border-red-500 bg-red-50 text-red-700 font-bold text-left flex items-center justify-between";
+        appendMark(selectedBtn, 'fa-circle-xmark', 'text-red-500');
+        wrongAnswers.push(currentWord);
+
+        // ミスは自動で「❌ 過去ミス」に蓄積
+        const wordId = currentWord.id;
+        if (!bookmarks[wordId]) bookmarks[wordId] = { star: false, question: false, wrong: false };
+        bookmarks[wordId].wrong = true;
+        saveBookmarks();
+        uploadDataToCloud(); // クラウドへ自動アップロード
+
+        optionButtons.forEach(btn => {
+          if (btn.dataset.isCorrect === 'true') {
+            btn.className = "option-btn w-full p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-700 font-bold text-left flex items-center justify-between";
+            appendMark(btn, 'fa-circle-check', 'text-emerald-500');
+          }
+        });
+        showFeedback(false, `正解は 「${currentWord.meaning}」`);
+      }
+
+      autoNextTimeout = setTimeout(() => {
+        nextQuestion();
+      }, 1000);
+    }
+
+    function selectOption(index) {
+      if (hasAnswered) return;
+      hasAnswered = true;
+
+      const optionButtons = document.querySelectorAll('.option-btn');
+      const selectedBtn = optionButtons[index];
+      const isCorrect = selectedBtn.dataset.isCorrect === 'true';
+
+      playSound(isCorrect);
+      const currentWord = quizList[currentIdx];
+
+      if (isCorrect) {
+        score++;
+        selectedBtn.className = "option-btn w-full p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-700 font-bold text-left flex items-center justify-between";
+        appendMark(selectedBtn, 'fa-circle-check', 'text-emerald-500');
+        showFeedback(true, "正解です！");
+      } else {
+        selectedBtn.className = "option-btn w-full p-4 rounded-xl border-2 border-red-500 bg-red-50 text-red-700 font-bold text-left flex items-center justify-between";
+        appendMark(selectedBtn, 'fa-circle-xmark', 'text-red-500');
+        wrongAnswers.push(currentWord);
+
+        // ミスは自動で「❌ 過去ミス」に蓄積
+        const wordId = currentWord.id;
+        if (!bookmarks[wordId]) bookmarks[wordId] = { star: false, question: false, wrong: false };
+        bookmarks[wordId].wrong = true;
+        saveBookmarks();
+        uploadDataToCloud();
+
+        optionButtons.forEach(btn => {
+          if (btn.dataset.isCorrect === 'true') {
+            btn.className = "option-btn w-full p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-700 font-bold text-left flex items-center justify-between";
+            appendMark(btn, 'fa-circle-check', 'text-emerald-500');
+          }
+        });
+        showFeedback(false, `正解は 「${currentWord.meaning}」`);
+      }
+
+      autoNextTimeout = setTimeout(() => {
+        nextQuestion();
+      }, 1000);
+    }
+  </script>
+</body>
+</html>
+
+```
